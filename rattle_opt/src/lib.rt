@@ -1,0 +1,61 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge exporting proved `palette_base` (scalar) and `palette_opt`
+//! (4-lane `f64x4` AVX2+FMA) CIEDE2000 binary64 sub-kernels.
+
+#[unsafe(no_mangle)]
+pub extern "C" fn palette_rattle_hypot_base(a: &[f64], b: &[f64], out: &mut [f64])
+    requires { length a.now ≡ length out.old }
+    requires { length b.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    palette_base::ciede2000_hypot_base(a, b, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn palette_rattle_hypot_opt(a: &[f64], b: &[f64], out: &mut [f64])
+    requires { length a.now ≡ length out.old }
+    requires { length b.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    palette_opt::ciede2000_hypot_opt(a, b, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn palette_rattle_exp_base(inp: &[f64], out: &mut [f64])
+    requires { length inp.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    palette_base::ciede2000_exp_base(inp, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn palette_rattle_exp_opt(inp: &[f64], out: &mut [f64])
+    requires { length inp.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    palette_opt::ciede2000_exp_opt(inp, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn palette_rattle_delta_theta_base(h_bar_prime: &[f64], out: &mut [f64])
+    requires { length h_bar_prime.now ≡ length out.old }
+    ensures { length out.new ≡ length out.old }
+{
+    palette_base::ciede2000_delta_theta_base(h_bar_prime, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn palette_rattle_delta_theta_opt(
+    h_bar_prime: &[f64],
+    tmp: &mut [f64],
+    out: &mut [f64],
+)
+    requires { length h_bar_prime.now ≡ length tmp.old }
+    requires { length h_bar_prime.now ≡ length out.old }
+    ensures { length tmp.new ≡ length tmp.old }
+    ensures { length out.new ≡ length out.old }
+{
+    palette_opt::ciede2000_delta_theta_opt(h_bar_prime, tmp, out);
+}

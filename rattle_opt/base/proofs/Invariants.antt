@@ -1,0 +1,39 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.palette_base.crate.given use
+    ciede2000_delta_theta_base-given, ciede2000_exp_base-given, ciede2000_hypot_base-given
+from Rattle.palette_base.specs use
+    clane_f64, delta_theta64_spec, exp64_spec, hypot64_spec, lane_f64
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub ciede2000_hypot_base {𝓁} : ciede2000_hypot_base-given {𝓁, _}
+ciede2000_hypot_base = record {
+  scal = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out.old k ≡ hypot64_spec (lane_f64 now.a.now k) (lane_f64 now.b.now k));
+  scal-measure = λ now. now.n - now.i;
+}
+
+abbrev pub ciede2000_exp_base {𝓁} : ciede2000_exp_base-given {𝓁, _}
+ciede2000_exp_base = record {
+  scal = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i → clane_f64 now.out.old k ≡ exp64_spec (lane_f64 now.inp.now k));
+  scal-measure = λ now. now.n - now.i;
+}
+
+abbrev pub ciede2000_delta_theta_base {𝓁} : ciede2000_delta_theta_base-given {𝓁, _}
+ciede2000_delta_theta_base = record {
+  scal = λ now.
+      (now.i ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out.old k ≡ delta_theta64_spec (lane_f64 now.h_bar_prime.now k));
+  scal-measure = λ now. now.n - now.i;
+}

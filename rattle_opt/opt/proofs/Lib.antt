@@ -1,0 +1,179 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Numbers.Simd use lanes
+from Rattle.dsp_core.specs.Lemmas.Canon use canon, canon-neg, mul-canon-r
+from Rattle.dsp_core.specs.Lemmas.SimdLanes use splat_lane_eq
+from Rattle.dsp_core.specs.Lemmas.SimdLanes64 use
+    simd_mul64, simd_mul64_cc, simd_mul64_cr, simd_neg64, simd_op64
+use Rattle.palette_opt.crate.needs
+from Rattle.palette_opt.specs use
+    clane_f64, delta_theta64_spec, delta_theta_arg64_spec, exp64_spec, f64_275, f64_30, f64_inv25,
+    lane_f64
+from RattleIeee.Arithmetic use mul, sub
+from RattleIeee.Float use Float, binary64, canonical_nan, canonicalize, neg
+from native.List use
+    elements, get_elem?-eq-get_or, get_or-set-ne, get_or-set_same, length, length-set, lengths,
+    replicate, set
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, auto, canon, lanes, elements, lengths)
+
+exp64_spec-canon : (x : Float) → exp64_spec (canonicalize x) ≡ exp64_spec x
+exp64_spec-canon x = grind
+
+pub delta_theta_arg_f64x4-returns {𝓁} : needs.delta_theta_arg_f64x4-returns-goal {𝓁}
+delta_theta_arg_f64x4-returns known l lt =
+    let h = lane_f64 known.args.h l in
+    let d_s = sub binary64 h f64_275 in
+    let u_s = mul binary64 d_s f64_inv25 in
+    let h275 : lane_f64 known.splat.result l ≡ f64_275 =
+        splat_lane_eq 4 f64_275 known.splat.result l (known.splat.ensures.value ∙ ap (λ v. replicate 4 v) known.from_bits.ensures.value) lt in
+    let hinv : lane_f64 known.splat-2.result l ≡ f64_inv25 =
+        splat_lane_eq 4 f64_inv25 known.splat-2.result l (known.splat-2.ensures.value ∙ ap (λ v. replicate 4 v) known.from_bits-2.ensures.value) lt in
+    let hd : clane_f64 known.sub-d.result l ≡ d_s =
+        simd_op64 (sub binary64) known.args.h known.splat.result known.sub-d.result l known.sub-d.ensures.value omega omega
+        ∙ ap (sub binary64 h) h275 in
+    let hu : clane_f64 known.mul-u.result l ≡ u_s =
+        simd_mul64_cr known.sub-d.result known.splat-2.result known.mul-u.result l known.mul-u.ensures.value omega omega
+        ∙ grind_qf only (hd, hinv) in
+    let hu2 : clane_f64 known.mul.result l ≡ mul binary64 u_s u_s =
+        simd_mul64_cc known.mul-u.result known.mul-u.result known.mul.result l known.mul.ensures.value omega omega
+        ∙ grind_qf only hu in
+    let hneg = simd_neg64 known.mul.result known.neg.result l known.neg.ensures.value omega in
+    ap canonicalize hneg ∙ sym (canon-neg (lane_f64 known.mul.result l)) ∙ ap (λ v. canonicalize (neg v)) hu2
+
+pub scale30_f64x4-returns {𝓁} : needs.scale30_f64x4-returns-goal {𝓁}
+scale30_f64x4-returns known l lt =
+    let h30 = splat_lane_eq 4 f64_30 known.splat.result l (known.splat.ensures.value ∙ ap (λ v. replicate 4 v) known.from_bits.ensures.value) lt in
+    simd_mul64 known.splat.result known.args.v known.mul.result l known.mul.ensures.value omega omega
+    ∙ ap (λ c. mul binary64 c (lane_f64 known.args.v l)) h30
+
+prefix_step4 :
+    (spec : ℕ → Float) (old new : List Float) (idx : ℕ)
+    → ((k : ℕ) → k < idx → clane_f64 old k ≡ spec k)
+    → ((l : ℕ) → l < 4 → clane_f64 new (idx + l) ≡ spec (idx + l))
+    → ((k : ℕ) → k < idx → lane_f64 new k ≡ lane_f64 old k)
+    → (k : ℕ) → k < idx + 4 → clane_f64 new k ≡ spec k
+prefix_step4 spec old new idx prev inside before k klt =
+    let c : (k < idx) ⊎ (idx ≤ k) = omega in
+    elim c [
+      | inl lt ↦ ap canonicalize (before k lt) ∙ prev k lt
+      | inr ge ↦
+          let l = k - idx in
+          let hkl : idx + l ≡ k = omega only ge in
+          ap (clane_f64 new) (sym hkl) ∙ inside l (omega only (ge, klt)) ∙ ap spec hkl
+    ]
+
+set_clane_step :
+    (xs : List Float) (i k : ℕ) (v : Float) (spec : ℕ → Float)
+    → i < length xs
+    → ((m : ℕ) → m < i → clane_f64 xs m ≡ spec m)
+    → canonicalize v ≡ spec i
+    → k < i + 1
+    → clane_f64 (set xs i v) k ≡ spec k
+set_clane_step xs i k v spec ilt prev hv klt =
+    let c : (k < i) ⊎ (k ≡ i) = omega only klt in
+    elim c [
+      | inl lt ↦
+          ap canonicalize (get_or-set-ne xs i k v canonical_nan (omega only lt))
+          ∙ prev k lt
+      | inr eq ↦
+          ap (clane_f64 (set xs i v)) eq
+          ∙ ap canonicalize (get_or-set_same xs i v canonical_nan ilt)
+          ∙ hv
+          ∙ ap spec (sym eq)
+    ]
+
+pub ciede2000_delta_theta_opt-arg_vec-preserved {𝓁} : needs.ciede2000_delta_theta_opt-arg_vec-preserved-goal {𝓁}
+ciede2000_delta_theta_opt-arg_vec-preserved known =
+    ( omega
+    , omega
+    , λ k klt.
+        prefix_step4
+          (λ j. canonicalize (delta_theta_arg64_spec (lane_f64 known.args.h_bar_prime.now j)))
+          known.arg_vec.tmp known.borrow-store_f64x4.new known.arg_vec.i
+          known.arg_vec.invariant.2
+          (λ l hl.
+              ap canonicalize (known.store_f64x4.ensures.inside l hl)
+              ∙ known.delta_theta_arg_f64x4.ensures.value l hl
+              ∙ ap (λ v. canonicalize (delta_theta_arg64_spec v)) (known.load_f64x4-hv.ensures.value l hl))
+          known.store_f64x4.ensures.before
+          k (omega only (klt, known.i.is)) )
+
+pub ciede2000_delta_theta_opt-arg_tail-preserved {𝓁} : needs.ciede2000_delta_theta_opt-arg_tail-preserved-goal {𝓁}
+ciede2000_delta_theta_opt-arg_tail-preserved known =
+    let hlen : length (set known.arg_tail.tmp known.arg_tail.i known.ciede2000_delta_theta_arg_scalar-tmp.result) ≡ length known.args.tmp.old =
+        length-set known.arg_tail.tmp known.arg_tail.i known.ciede2000_delta_theta_arg_scalar-tmp.result ∙ known.arg_tail.invariant.1 in
+    let hidx : known.arg_tail.i < length known.arg_tail.tmp = omega in
+    ( omega
+    , hlen
+    , λ k klt.
+        let hin_lt : known.arg_tail.i < length known.args.h_bar_prime.now = omega in
+        let hel : known.element-h_bar_prime.value ≡ lane_f64 known.args.h_bar_prime.now known.arg_tail.i =
+            grind_qf only (known.element-h_bar_prime.is, get_elem?-eq-get_or known.args.h_bar_prime.now canonical_nan hin_lt) in
+        let hv : canonicalize known.ciede2000_delta_theta_arg_scalar-tmp.result
+            ≡ canonicalize (delta_theta_arg64_spec (lane_f64 known.args.h_bar_prime.now known.arg_tail.i)) =
+            known.ciede2000_delta_theta_arg_scalar-tmp.ensures.value
+            ∙ ap (λ v. canonicalize (delta_theta_arg64_spec v)) hel in
+        set_clane_step known.arg_tail.tmp known.arg_tail.i k known.ciede2000_delta_theta_arg_scalar-tmp.result
+            (λ m. canonicalize (delta_theta_arg64_spec (lane_f64 known.args.h_bar_prime.now m)))
+            hidx known.arg_tail.invariant.2 hv (omega only (klt, known.i.is)) )
+
+pub ciede2000_delta_theta_opt-scale_vec-init {𝓁} : needs.ciede2000_delta_theta_opt-scale_vec-init-goal {𝓁}
+ciede2000_delta_theta_opt-scale_vec-init known =
+    ( omega
+    , omega
+    , λ _ klt. absurd (omega only klt)
+    , λ k _ klt.
+        known.exp_f64_batch_floor.ensures.lanes k omega
+        ∙ sym (exp64_spec-canon (lane_f64 known.arg_tail.tmp k))
+        ∙ ap exp64_spec (known.arg_tail.invariant.2 k omega)
+        ∙ exp64_spec-canon (delta_theta_arg64_spec (lane_f64 known.args.h_bar_prime.now k)) )
+
+pub ciede2000_delta_theta_opt-scale_vec-preserved {𝓁} : needs.ciede2000_delta_theta_opt-scale_vec-preserved-goal {𝓁}
+ciede2000_delta_theta_opt-scale_vec-preserved known =
+    ( omega
+    , omega
+    , λ k klt.
+        prefix_step4
+          (λ idx. delta_theta64_spec (lane_f64 known.args.h_bar_prime.now idx))
+          known.scale_vec.out known.borrow-store_f64x4-2.new known.scale_vec.j
+          known.scale_vec.invariant.2
+          (λ l hl.
+              ap canonicalize (known.store_f64x4-2.ensures.inside l hl)
+              ∙ known.scale30_f64x4.ensures.value l hl
+              ∙ ap (mul binary64 f64_30) (known.load_f64x4-ev.ensures.value l hl)
+              ∙ sym (mul-canon-r binary64 f64_30 (lane_f64 known.scale_vec.out (known.scale_vec.j + l)))
+              ∙ ap (mul binary64 f64_30) (known.scale_vec.invariant.3 (known.scale_vec.j + l) omega omega))
+          known.store_f64x4-2.ensures.before
+          k (omega only (klt, known.j.is))
+    , λ k kge klt.
+        ap canonicalize (known.store_f64x4-2.ensures.after k (omega only (kge, known.j.is)))
+        ∙ known.scale_vec.invariant.3 k (omega only (kge, known.j.is)) klt )
+
+pub ciede2000_delta_theta_opt-scale_tail-preserved {𝓁} : needs.ciede2000_delta_theta_opt-scale_tail-preserved-goal {𝓁}
+ciede2000_delta_theta_opt-scale_tail-preserved known =
+    let hlen : length (set known.scale_tail.out known.scale_tail.j known.mul64-out.result) ≡ length known.args.out.old =
+        length-set known.scale_tail.out known.scale_tail.j known.mul64-out.result ∙ known.scale_tail.invariant.1 in
+    let hidx : known.scale_tail.j < length known.scale_tail.out = omega in
+    ( omega
+    , hlen
+    , λ k klt.
+        let hel : known.element-out.value ≡ lane_f64 known.scale_tail.out known.scale_tail.j =
+            grind_qf only (known.element-out.is, get_elem?-eq-get_or known.scale_tail.out canonical_nan hidx) in
+        let hv : canonicalize known.mul64-out.result ≡ delta_theta64_spec (lane_f64 known.args.h_bar_prime.now known.scale_tail.j) =
+            known.mul64-out.ensures.value
+            ∙ sym (mul-canon-r binary64 known.from_bits.result known.element-out.value)
+            ∙ ap (λ v. mul binary64 known.from_bits.result (canonicalize v)) hel
+            ∙ grind_qf only (known.from_bits.ensures.value, known.scale_tail.invariant.3 known.scale_tail.j omega omega) in
+        set_clane_step known.scale_tail.out known.scale_tail.j k known.mul64-out.result
+            (λ m. delta_theta64_spec (lane_f64 known.args.h_bar_prime.now m))
+            hidx known.scale_tail.invariant.2 hv (omega only (klt, known.j.is))
+    , λ k kge klt.
+        ap canonicalize (get_or-set-ne known.scale_tail.out known.scale_tail.j k known.mul64-out.result canonical_nan (omega only (kge, known.j.is)))
+        ∙ known.scale_tail.invariant.3 k (omega only (kge, known.j.is)) klt )

@@ -1,0 +1,176 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Formally proved 4-lane `f64x4` AVX2+FMA batch CIEDE2000 sub-kernels.
+//!
+//! Reuses `@rattle_dsp_proofs//math_f64::{hypot_f64_batch_floor, exp_f64_batch_floor}`
+//! and `@rattle_dsp_proofs//dsp_core::{load_f64x4, store_f64x4, mul64}`, proved
+//! 0-ULP identical to `palette_base` scalar specifications with 0 axioms and 0 duplicates.
+
+use core::simd::prelude::*;
+
+use dsp_core::{load_f64x4, mul64, store_f64x4};
+use math_f64::{exp_f64_batch_floor, hypot_f64_batch_floor};
+use palette_base::{
+    ciede2000_delta_theta_arg_scalar, ciede2000_delta_theta_base, ciede2000_exp_base,
+    ciede2000_hypot_base,
+};
+
+ghost { from RattleIeee.Float use canonicalize };
+
+#[inline(always)]
+fn delta_theta_arg_f64x4(h: f64x4) -> f64x4
+    ensures {
+        (l : ℕ) → l < 4 →
+            specs.clane_f64 result l
+            ≡ canonicalize (specs.delta_theta_arg64_spec (specs.lane_f64 h l))
+    }
+{
+    let d = h - f64x4::splat(f64::from_bits(0x4071_3000_0000_0000));
+    let u = d * f64x4::splat(f64::from_bits(0x3fa4_7ae1_47ae_147b));
+    -(u * u)
+}
+
+#[inline(always)]
+fn scale30_f64x4(v: f64x4) -> f64x4
+    ensures {
+        (l : ℕ) → l < 4 →
+            specs.clane_f64 result l
+            ≡ specs.scale30_spec (specs.lane_f64 v l)
+    }
+{
+    f64x4::splat(f64::from_bits(0x403e_0000_0000_0000)) * v
+}
+
+/// 4-lane AVX2+FMA batch chroma `hypot(a, b)`.
+/// Proved 0-ULP lane-for-lane identical to `palette_base::ciede2000_hypot_base`.
+pub fn ciede2000_hypot_opt(a: &[f64], b: &[f64], out: &mut [f64])
+    requires { length a.now ≡ length out.old }
+    requires { length b.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length out.new →
+            specs.clane_f64 out.new k
+            ≡ specs.hypot64_spec (specs.lane_f64 a.now k) (specs.lane_f64 b.now k)
+    }
+{
+    hypot_f64_batch_floor(a, b, out);
+}
+
+/// 4-lane AVX2+FMA batch `exp(x)`.
+/// Proved 0-ULP lane-for-lane identical to `palette_base::ciede2000_exp_base`.
+pub fn ciede2000_exp_opt(inp: &[f64], out: &mut [f64])
+    requires { length inp.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length inp.now →
+            specs.clane_f64 out.new k ≡ specs.exp64_spec (specs.lane_f64 inp.now k)
+    }
+{
+    exp_f64_batch_floor(inp, out);
+}
+
+/// 4-lane AVX2+FMA batch CIEDE2000 `delta_theta = 30 * exp(-((h_bar' - 275) * 0.04)^2)`.
+/// Proved 0-ULP lane-for-lane identical to `palette_base::ciede2000_delta_theta_base`.
+pub fn ciede2000_delta_theta_opt(h_bar_prime: &[f64], tmp: &mut [f64], out: &mut [f64])
+    requires { length h_bar_prime.now ≡ length tmp.old }
+    requires { length h_bar_prime.now ≡ length out.old }
+    ensures len_tmp { length tmp.new ≡ length tmp.old }
+    ensures len_out { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length h_bar_prime.now →
+            specs.clane_f64 out.new k ≡ specs.delta_theta64_spec (specs.lane_f64 h_bar_prime.now k)
+    }
+{
+    let n = h_bar_prime.len();
+    let mut i: usize = 0;
+    'arg_vec: while n - i >= 4 {
+        let hv = load_f64x4(h_bar_prime, i);
+        store_f64x4(tmp, i, delta_theta_arg_f64x4(hv));
+        i += 4;
+    }
+    'arg_tail: while i < n {
+        tmp[i] = ciede2000_delta_theta_arg_scalar(h_bar_prime[i]);
+        i += 1;
+    }
+
+    exp_f64_batch_floor(tmp, out);
+
+    let mut j: usize = 0;
+    'scale_vec: while n - j >= 4 {
+        let ev = load_f64x4(out, j);
+        store_f64x4(out, j, scale30_f64x4(ev));
+        j += 4;
+    }
+    'scale_tail: while j < n {
+        out[j] = mul64(f64::from_bits(0x403e_0000_0000_0000), out[j]);
+        j += 1;
+    }
+}
+
+#[cfg(test)]
+fn assert_f64_exact(got: f64, want: f64)
+    panics_only_if { ⊤ }
+{
+    if want.is_nan() {
+        assert!(got.is_nan());
+    } else {
+        assert_eq!(got.to_bits(), want.to_bits());
+    }
+}
+
+#[test]
+fn test_palette_opt_0ulp_parity()
+    panics_only_if { ⊤ }
+{
+    let a: [f64; 19] = [
+        0.0, -0.0, 2.6772, 3.1571, -1.3802, -34.0099, 47.8580, 1e200,
+        1e-200, 3.0, 5.0, 8.0, 0.0, -2.49, 25.0, -44.1164,
+        f64::INFINITY, f64::NAN, 12.5,
+    ];
+    let b: [f64; 19] = [
+        0.0, -0.0, -79.7751, -77.2803, -84.2814, 36.2677, 18.3852, 1e200,
+        1e-200, 4.0, 12.0, 15.0, -82.7485, 0.001, -18.0, 3.7933,
+        1.0, 2.0, -3.5,
+    ];
+    let h: [f64; 19] = [
+        0.0, 30.0, 90.0, 180.0, 250.0, 260.0, 275.0, 290.0,
+        300.0, 330.0, 359.5, 360.0, 10.0, 120.0, 200.0, 274.999,
+        1000.0, f64::NAN, 275.5,
+    ];
+
+    let mut hb = [0.0_f64; 19];
+    let mut ho = [0.0_f64; 19];
+    ciede2000_hypot_base(&a, &b, &mut hb);
+    ciede2000_hypot_opt(&a, &b, &mut ho);
+
+    let mut eb = [0.0_f64; 19];
+    let mut eo = [0.0_f64; 19];
+    ciede2000_exp_base(&b, &mut eb);
+    ciede2000_exp_opt(&b, &mut eo);
+
+    let mut db = [0.0_f64; 19];
+    let mut tmp = [0.0_f64; 19];
+    let mut dopt = [0.0_f64; 19];
+    ciede2000_delta_theta_base(&h, &mut db);
+    ciede2000_delta_theta_opt(&h, &mut tmp, &mut dopt);
+
+    assert_f64_exact(ho[0], hb[0]);
+    assert_f64_exact(ho[2], hb[2]);
+    assert_f64_exact(ho[7], hb[7]);
+    assert_f64_exact(ho[16], hb[16]);
+    assert_f64_exact(ho[17], hb[17]);
+    assert_f64_exact(ho[18], hb[18]);
+
+    assert_f64_exact(eo[0], eb[0]);
+    assert_f64_exact(eo[2], eb[2]);
+    assert_f64_exact(eo[17], eb[17]);
+    assert_f64_exact(eo[18], eb[18]);
+
+    assert_f64_exact(dopt[0], db[0]);
+    assert_f64_exact(dopt[6], db[6]);
+    assert_f64_exact(dopt[15], db[15]);
+    assert_f64_exact(dopt[16], db[16]);
+    assert_f64_exact(dopt[17], db[17]);
+    assert_f64_exact(dopt[18], db[18]);
+}

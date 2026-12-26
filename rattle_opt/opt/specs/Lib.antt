@@ -1,0 +1,11 @@
+-- Specifications for `palette_opt` 4-lane AVX2+FMA CIEDE2000 kernels.
+-- Re-exports `palette_base` specifications directly for 0-ULP scalar == SIMD proofs.
+
+pub from Rattle.palette_base.specs use
+    clane_f64, delta_theta64_spec, delta_theta_arg64_spec, exp64_spec, f64_275, f64_30, f64_inv25,
+    hypot64_spec, lane_f64
+from RattleIeee.Arithmetic use mul
+from RattleIeee.Float use Float, binary64
+
+abbrev pub scale30_spec : Float → Float
+scale30_spec v = mul binary64 f64_30 v

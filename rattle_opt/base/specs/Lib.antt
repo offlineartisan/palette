@@ -1,0 +1,28 @@
+-- Specifications for `palette_base` CIEDE2000 binary64 sub-kernels.
+-- Reuses `@rattle_dsp_proofs//dsp_core` and `@rattle_dsp_proofs//math_f64`
+-- with zero duplication.
+
+pub from Rattle.dsp_core.specs.Lanes use clane_f64, lane_f64
+pub from Rattle.math_f64.specs use exp64_spec, hypot64_spec
+from RattleIeee.Arithmetic use mul, sub
+from RattleIeee.Bits use of_bits
+from RattleIeee.Float use Float, binary64, neg
+
+abbrev pub f64_275 : Float
+f64_275 = of_bits binary64 0x4071300000000000
+
+abbrev pub f64_inv25 : Float
+f64_inv25 = of_bits binary64 0x3fa47ae147ae147b
+
+abbrev pub f64_30 : Float
+f64_30 = of_bits binary64 0x403e000000000000
+
+abbrev pub delta_theta_arg64_spec : Float → Float
+delta_theta_arg64_spec h =
+    let d = sub binary64 h f64_275 in
+    let u = mul binary64 d f64_inv25 in
+    neg (mul binary64 u u)
+
+abbrev pub delta_theta64_spec : Float → Float
+delta_theta64_spec h =
+    mul binary64 f64_30 (exp64_spec (delta_theta_arg64_spec h))

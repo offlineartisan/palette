@@ -1,0 +1,44 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.palette_opt.crate.given use ciede2000_delta_theta_opt-given
+from Rattle.palette_opt.specs use
+    clane_f64, delta_theta64_spec, delta_theta_arg64_spec, exp64_spec, lane_f64
+from RattleIeee.Float use canonicalize
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub ciede2000_delta_theta_opt {𝓁} : ciede2000_delta_theta_opt-given {𝓁, _}
+ciede2000_delta_theta_opt = record {
+  arg_vec = λ now.
+      (now.i ≤ now.n)
+      × (length now.tmp.old ≡ length now.args.tmp.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.tmp.old k
+          ≡ canonicalize (delta_theta_arg64_spec (lane_f64 now.h_bar_prime.now k)));
+  arg_vec-measure = λ now. now.n - now.i;
+  arg_tail = λ now.
+      (now.i ≤ now.n)
+      × (length now.tmp.old ≡ length now.args.tmp.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.tmp.old k
+          ≡ canonicalize (delta_theta_arg64_spec (lane_f64 now.h_bar_prime.now k)));
+  arg_tail-measure = λ now. now.n - now.i;
+  scale_vec = λ now.
+      (now.j ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.j →
+          clane_f64 now.out.old k ≡ delta_theta64_spec (lane_f64 now.h_bar_prime.now k))
+      × ((k : ℕ) → now.j ≤ k → k < now.n →
+          clane_f64 now.out.old k ≡ exp64_spec (delta_theta_arg64_spec (lane_f64 now.h_bar_prime.now k)));
+  scale_vec-measure = λ now. now.n - now.j;
+  scale_tail = λ now.
+      (now.j ≤ now.n)
+      × (length now.out.old ≡ length now.args.out.old)
+      × ((k : ℕ) → k < now.j →
+          clane_f64 now.out.old k ≡ delta_theta64_spec (lane_f64 now.h_bar_prime.now k))
+      × ((k : ℕ) → now.j ≤ k → k < now.n →
+          clane_f64 now.out.old k ≡ exp64_spec (delta_theta_arg64_spec (lane_f64 now.h_bar_prime.now k)));
+  scale_tail-measure = λ now. now.n - now.j;
+}

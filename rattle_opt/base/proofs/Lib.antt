@@ -1,0 +1,91 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.dsp_core.specs.Lemmas.Canon use canon, canon-neg, mul-canon-l, mul-canon-r
+from Rattle.math_f64.specs use exp64_spec
+use Rattle.palette_base.crate.needs
+from Rattle.palette_base.specs use
+    clane_f64, delta_theta64_spec, delta_theta_arg64_spec, f64_275, f64_inv25, lane_f64
+from RattleIeee.Arithmetic use mul, sub
+from RattleIeee.Float use Float, binary64, canonical_nan, canonicalize, neg
+from native.List use
+    elements, get_elem?-eq-get_or, get_or-set-ne, get_or-set_same, length, length-set, lengths, set
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, auto, canon, elements, lengths)
+
+exp64_spec-canon : (x : Float) → exp64_spec (canonicalize x) ≡ exp64_spec x
+exp64_spec-canon x = grind
+
+set_clane_step :
+    (xs : List Float) (i k : ℕ) (v : Float) (spec : ℕ → Float)
+    → i < length xs
+    → ((m : ℕ) → m < i → clane_f64 xs m ≡ spec m)
+    → canonicalize v ≡ spec i
+    → k < i + 1
+    → clane_f64 (set xs i v) k ≡ spec k
+set_clane_step xs i k v spec ilt prev hv klt =
+    let c : (k < i) ⊎ (k ≡ i) = omega only klt in
+    elim c [
+      | inl lt ↦
+          ap canonicalize (get_or-set-ne xs i k v canonical_nan (omega only lt))
+          ∙ prev k lt
+      | inr eq ↦
+          ap (clane_f64 (set xs i v)) eq
+          ∙ ap canonicalize (get_or-set_same xs i v canonical_nan ilt)
+          ∙ hv
+          ∙ ap spec (sym eq)
+    ]
+
+pub ciede2000_delta_theta_arg_scalar-returns {𝓁} : needs.ciede2000_delta_theta_arg_scalar-returns-goal {𝓁}
+ciede2000_delta_theta_arg_scalar-returns known =
+    let h = known.args.h in
+    let d_s = sub binary64 h f64_275 in
+    let u_s = mul binary64 d_s f64_inv25 in
+    let hd : canonicalize known.sub64-d.result ≡ d_s =
+        known.sub64-d.ensures.value ∙ ap (sub binary64 h) known.from_bits.ensures.value in
+    let hu : canonicalize known.mul64-u.result ≡ u_s =
+        known.mul64-u.ensures.value
+        ∙ sym (mul-canon-l binary64 known.sub64-d.result known.from_bits-2.result)
+        ∙ grind_qf only (hd, known.from_bits-2.ensures.value) in
+    let hu2 : canonicalize known.mul64.result ≡ mul binary64 u_s u_s =
+        known.mul64.ensures.value
+        ∙ sym (mul-canon-l binary64 known.mul64-u.result known.mul64-u.result)
+        ∙ sym (mul-canon-r binary64 (canonicalize known.mul64-u.result) known.mul64-u.result)
+        ∙ grind_qf only hu in
+    ap canonicalize known.neg64.ensures.value
+    ∙ sym (canon-neg known.mul64.result)
+    ∙ ap (λ v. canonicalize (neg v)) hu2
+
+pub ciede2000_delta_theta_scalar-returns {𝓁} : needs.ciede2000_delta_theta_scalar-returns-goal {𝓁}
+ciede2000_delta_theta_scalar-returns known =
+    let h = known.args.h in
+    let he : canonicalize known.exp_f64_scalar-e.result ≡ exp64_spec (delta_theta_arg64_spec h) =
+        known.exp_f64_scalar-e.ensures.value
+        ∙ sym (exp64_spec-canon known.ciede2000_delta_theta_arg_scalar-arg.result)
+        ∙ ap exp64_spec known.ciede2000_delta_theta_arg_scalar-arg.ensures.value
+        ∙ exp64_spec-canon (delta_theta_arg64_spec h) in
+    known.mul64.ensures.value
+    ∙ sym (mul-canon-r binary64 known.from_bits.result known.exp_f64_scalar-e.result)
+    ∙ grind_qf only (known.from_bits.ensures.value, he)
+
+pub ciede2000_delta_theta_base-scal-preserved {𝓁} : needs.ciede2000_delta_theta_base-scal-preserved-goal {𝓁}
+ciede2000_delta_theta_base-scal-preserved known =
+    let hlen : length (set known.scal.out known.scal.i known.ciede2000_delta_theta_scalar-out.result) ≡ length known.args.out.old =
+        length-set known.scal.out known.scal.i known.ciede2000_delta_theta_scalar-out.result ∙ known.scal.invariant.1 in
+    let hidx : known.scal.i < length known.scal.out = omega in
+    ( omega
+    , hlen
+    , λ k lt.
+        let hin_lt : known.scal.i < length known.args.h_bar_prime.now = omega in
+        let hel : known.element-h_bar_prime.value ≡ lane_f64 known.args.h_bar_prime.now known.scal.i =
+            grind_qf only (known.element-h_bar_prime.is, get_elem?-eq-get_or known.args.h_bar_prime.now canonical_nan hin_lt) in
+        let hv : canonicalize known.ciede2000_delta_theta_scalar-out.result ≡ delta_theta64_spec (lane_f64 known.args.h_bar_prime.now known.scal.i) =
+            known.ciede2000_delta_theta_scalar-out.ensures.value ∙ ap delta_theta64_spec hel in
+        set_clane_step known.scal.out known.scal.i k known.ciede2000_delta_theta_scalar-out.result
+            (λ m. delta_theta64_spec (lane_f64 known.args.h_bar_prime.now m))
+            hidx known.scal.invariant.2 hv (omega only (lt, known.i.is)) )

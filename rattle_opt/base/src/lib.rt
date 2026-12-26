@@ -1,0 +1,110 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Formally proved scalar CIEDE2000 binary64 sub-kernels (`hypot` chroma,
+//! `exp`, and Gaussian `delta_theta = 30 * exp(-((h_bar' - 275) * 0.04)^2)`).
+//!
+//! Reuses `@rattle_dsp_proofs//math_f64::{hypot_f64_scalar, exp_f64_scalar}`
+//! and `@rattle_dsp_proofs//dsp_core::{sub64, mul64, neg64}` with 0 axioms
+//! and 0 duplicates.
+
+use dsp_core::{mul64, neg64, sub64};
+use math_f64::{exp_f64_scalar, hypot_f64_scalar};
+
+ghost { from RattleIeee.Float use canonicalize };
+
+#[inline(always)]
+pub fn ciede2000_delta_theta_arg_scalar(h: f64) -> f64
+    ensures { canonicalize result ≡ canonicalize (specs.delta_theta_arg64_spec h) }
+{
+    let d = sub64(h, f64::from_bits(0x4071_3000_0000_0000));
+    let u = mul64(d, f64::from_bits(0x3fa4_7ae1_47ae_147b));
+    neg64(mul64(u, u))
+}
+
+#[inline(always)]
+pub fn ciede2000_delta_theta_scalar(h: f64) -> f64
+    ensures { canonicalize result ≡ specs.delta_theta64_spec h }
+{
+    let arg = ciede2000_delta_theta_arg_scalar(h);
+    let e = exp_f64_scalar(arg);
+    mul64(f64::from_bits(0x403e_0000_0000_0000), e)
+}
+
+/// Scalar batch chroma `hypot(a, b)` for CIEDE2000 `LabColorDiff::from` and `C'_1, C'_2`.
+pub fn ciede2000_hypot_base(a: &[f64], b: &[f64], out: &mut [f64])
+    requires { length a.now ≡ length out.old }
+    requires { length b.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length out.new →
+            specs.clane_f64 out.new k
+            ≡ specs.hypot64_spec (specs.lane_f64 a.now k) (specs.lane_f64 b.now k)
+    }
+{
+    let n = out.len();
+    let mut i: usize = 0;
+    'scal: while i < n {
+        out[i] = hypot_f64_scalar(a[i], b[i]);
+        i += 1;
+    }
+}
+
+/// Scalar batch `exp(x)` for CIEDE2000 Gaussian rotation term.
+pub fn ciede2000_exp_base(inp: &[f64], out: &mut [f64])
+    requires { length inp.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length inp.now →
+            specs.clane_f64 out.new k ≡ specs.exp64_spec (specs.lane_f64 inp.now k)
+    }
+{
+    let n = inp.len();
+    let mut i: usize = 0;
+    'scal: while i < n {
+        out[i] = exp_f64_scalar(inp[i]);
+        i += 1;
+    }
+}
+
+/// Scalar batch CIEDE2000 `delta_theta = 30 * exp(-((h_bar' - 275) * 0.04)^2)`.
+pub fn ciede2000_delta_theta_base(h_bar_prime: &[f64], out: &mut [f64])
+    requires { length h_bar_prime.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length h_bar_prime.now →
+            specs.clane_f64 out.new k ≡ specs.delta_theta64_spec (specs.lane_f64 h_bar_prime.now k)
+    }
+{
+    let n = h_bar_prime.len();
+    let mut i: usize = 0;
+    'scal: while i < n {
+        out[i] = ciede2000_delta_theta_scalar(h_bar_prime[i]);
+        i += 1;
+    }
+}
+
+#[test]
+fn test_palette_base_smoke()
+    panics_only_if { ⊤ }
+{
+    let a: [f64; 5] = [0.0, 3.0, 2.6772, 1e200, f64::INFINITY];
+    let b: [f64; 5] = [0.0, 4.0, -79.7751, 1e200, 1.0];
+    let mut c = [0.0_f64; 5];
+    ciede2000_hypot_base(&a, &b, &mut c);
+    assert_eq!(c[0].to_bits(), 0.0_f64.to_bits());
+    assert_eq!(c[1].to_bits(), 5.0_f64.to_bits());
+    assert_eq!(c[4].to_bits(), f64::INFINITY.to_bits());
+
+    let x: [f64; 4] = [0.0, -1.0, -10.0, -800.0];
+    let mut e = [0.0_f64; 4];
+    ciede2000_exp_base(&x, &mut e);
+    assert_eq!(e[0].to_bits(), 1.0_f64.to_bits());
+    assert_eq!(e[3].to_bits(), 0.0_f64.to_bits());
+
+    let h: [f64; 4] = [275.0, 300.0, 250.0, 0.0];
+    let mut dt = [0.0_f64; 4];
+    ciede2000_delta_theta_base(&h, &mut dt);
+    assert_eq!(dt[0].to_bits(), 30.0_f64.to_bits());
+    assert_eq!(dt[1].to_bits(), dt[2].to_bits());
+}

@@ -1,0 +1,10 @@
+[workspace]
+
+[package]
+name = "palette_rattle_harness"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+palette = { path = "../../palette" }
