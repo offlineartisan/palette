@@ -1,0 +1,1 @@
+Speed up CIEDE2000 color difference for Lab, Lch, and wide SIMD
